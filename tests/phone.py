@@ -14,18 +14,32 @@ def shot(name):
     xml=adb('exec-out','uiautomator','dump','/dev/tty')
     (out/(name+'.xml')).write_text(xml)
     return xml
-def seek(text,click=True,timeout=12):
+def seek(text,click=True,timeout=12,prefix=False):
     stop=time.time()+timeout
     while time.time()<stop:
         dump=adb('exec-out','uiautomator','dump','/dev/tty')
         if '</hierarchy>' not in dump: continue
         root=ET.fromstring(dump[:dump.index('</hierarchy>')+12])
         for n in root.iter('node'):
-            if text in (n.get('text'),n.get('content-desc'),n.get('class')):
+            if text in (n.get('text'),n.get('content-desc'),n.get('class')) or (prefix and n.get('text','').startswith(text)):
                 x,y,a,b=map(int,re.findall(r'\d+',n.get('bounds')))
                 if click: shell('input','tap',(x+a)//2,(y+b)//2)
                 return
     raise AssertionError("Missing "+text)
+def weather(name):
+    for attempt in range(2):
+        try:
+            seek('Hourly forecast', False, 35)
+            data=shot(name)
+            if 'mph' in data and 'Daily peaks' in data:
+                print(name, 'loaded weather readings')
+                return data
+        except AssertionError: pass
+        failed=shot(name+'-error')
+        if 'Retry · ' not in failed or attempt: break
+        seek('Retry · ',prefix=True)
+    raise AssertionError('Forecast readings missing for '+name)
+
 def launch():
     shell('am','force-stop',pkg)
     shell('am','start','-W','-n',pkg+'/uk.rotorcast.app.MainActivity')
@@ -40,6 +54,11 @@ try:
     print(adb('install','-r','app/build/outputs/apk/debug/app-debug.apk'))
     launch()
     shot('home')
+    seek('Tomorrow · ',prefix=True)
+    seek('Today · ',prefix=True)
+    seek('Today · ',prefix=True)
+    seek('Tomorrow · ',prefix=True)
+    seek('Tomorrow · ',False,prefix=True)
     seek('DJI Mini 1')
     seek('DJI Mini 5 Pro')
     seek('DJI Mini 5 Pro',False)
@@ -52,9 +71,10 @@ try:
     time.sleep(5)
     data=shot('places')
     if 'York · England' in data: seek('York · England')
-    time.sleep(6)
-    data=shot('town')
-    print('Live town forecast', 'Hourly forecast' in data)
+    data=weather('town')
+    seek('Full day')
+    shell('input','swipe',540,1770,540,440,480)
+    shot('hours')
     launch()
     seek('DJI Mini 5 Pro',False)
     seek('Use my location')
@@ -64,17 +84,13 @@ try:
         shell('pm','grant',pkg,'android.permission.ACCESS_'+level+'_LOCATION')
     shell('cmd','location','set-location-enabled','true')
     launch()
+    adb('emu','geo','fix','-1.08','53.96')
     seek('Use my location')
     for i in range(4):
         adb('emu','geo','fix','-1.08','53.96')
         time.sleep(1)
-    time.sleep(6)
-    gps=shot('gps')
-    print('GPS forecast', 'Current location' in gps)
-    if 'Full day' in gps:
-        seek('Full day')
-        shell('input','swipe',540,1800,540,360,480)
-        shot('hours')
+    gps=weather('gps')
+    assert 'Current location' in gps
     launch()
     seek('android.widget.EditText')
     shell('input','text','B1')

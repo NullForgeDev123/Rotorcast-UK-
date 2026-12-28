@@ -164,7 +164,8 @@ public class MainActivity extends Screen {
         body.addView(progress,lp);
         TextView msg=label(body,text,19,INK,true);msg.setGravity(Gravity.CENTER);top(msg,15);
         top(action(body,"Cancel",BLUE,PALE,16,()->{cancel();home();}),20);
-        ui.postDelayed(timeout,21000);
+        ui.postDelayed(()->{if(busy && msg.isAttachedToWindow())msg.setText("Still waiting… You can cancel and retry.");},10500);
+        ui.postDelayed(timeout,34000);
     }
     private void error(String msg){
         cancel();layout(false,this::checks);
@@ -212,7 +213,8 @@ public class MainActivity extends Screen {
     private void locate(){
         manager=getSystemService(LocationManager.class);
         if(manager==null){error("Location unavailable. Search for a town.");return;}
-        pending("Getting a location fix…");int token=generation;
+        pending("Getting a location fix…");ui.removeCallbacks(timeout);ui.postDelayed(timeout,16000);
+        int token=generation;
         locating=new LocationListener(){
             public void onLocationChanged(Location l){
                 if(generation!=token || l==null || !l.hasAccuracy() || l.getAccuracy()>6000)return;
@@ -289,10 +291,10 @@ public class MainActivity extends Screen {
         if(unknown){headline="Weather only";sub="Choose a listed model for a wind check.";}
         else if(light==0){headline="No full daylight hours left";sub="Check another day.";}
         else if(favourable){
-            double gust=0;
-            for(Hour h:best)gust=Math.max(gust,h.gust);
+            double gust=0,wind=0;
+            for(Hour h:best){gust=Math.max(gust,h.gust);wind=Math.max(wind,h.wind);}
             headline="Best weather · "+clock(best.get(0).t)+"–"+clock(best.get(best.size()-1).t+3600);
-            sub="Gusts up to "+speed(gust)+" mph. Recheck before take-off.";
+            sub="Wind up to "+speed(wind)+" mph · Gusts to "+speed(gust)+" mph";
         }else if(missing>0){headline="Forecast incomplete";sub="No suitable hour confirmed. Check again later.";}
         else{
             headline="Hold off flying";
@@ -305,7 +307,7 @@ public class MainActivity extends Screen {
         panel.setBackground(surface(favourable?MINT:unknown?PALE:PEACH,17,0));
         label(panel,headline,19,fg,true);top(label(panel,sub,15,fg,false),5);
         if(!unknown)top(label(panel,"Planning cap "+CAP[s.model]+" mph · Includes wind at 80 m",13,fg,true),6);
-        top(label(slots,"Weather only. Check local conditions and airspace.",14,MUTED,false),9);
+        top(label(slots,"Weather only. Recheck conditions and airspace before take-off.",14,MUTED,false),9);
         top(label(slots,sky(code)+"  ·  "+num(low,"°")+" to "+num(high,"°C"),19,INK,true),17);
         top(label(slots,"Daily peaks   ·   Sunrise "+clock(d.rise)+"   ·   Sunset "+clock(d.set),14,MUTED,false),4);
         LinearLayout stats=box(slots,true);top(stats,10);pad(stats,4,12);stats.setBackground(surface(PALE,16,0));

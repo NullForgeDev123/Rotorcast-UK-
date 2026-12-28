@@ -89,7 +89,7 @@ abstract class Screen extends Activity {
                 Drawable d=getDrawable();
                 float scale=Math.max((float)w/d.getIntrinsicWidth(),(float)h/d.getIntrinsicHeight());
                 Matrix m=new Matrix();m.setScale(scale,scale);
-                m.postTranslate((w-d.getIntrinsicWidth()*scale)*.96f,(h-d.getIntrinsicHeight()*scale)*.33f);
+                m.postTranslate((w-d.getIntrinsicWidth()*scale)*.96f,(h-d.getIntrinsicHeight()*scale)*.16f);
                 setImageMatrix(m);
             }
         };

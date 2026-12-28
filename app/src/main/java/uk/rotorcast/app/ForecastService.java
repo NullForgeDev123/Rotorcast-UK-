@@ -27,7 +27,8 @@ final class ForecastService {
         for(int attempt=0;;attempt++){
             if(Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
             HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
-            c.setConnectTimeout(5000);c.setReadTimeout(7500);c.setUseCaches(false);
+            c.setConnectTimeout(4500);c.setReadTimeout(10500);c.setUseCaches(false);
+            if(attempt>0)c.setRequestProperty("Connection","close");
             c.setInstanceFollowRedirects(false);
             c.setRequestProperty("User-Agent","RotorcastUK/2.0 Android");
             try {
@@ -44,6 +45,8 @@ final class ForecastService {
                     }
                     return new JSONObject(out.toString("UTF-8"));
                 }
+            } catch(SocketTimeoutException | SocketException | EOFException e) {
+                if(attempt>0 || Thread.currentThread().isInterrupted())throw e;
             } finally {c.disconnect();}
         }
     }
