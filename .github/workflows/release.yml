@@ -1,23 +1,21 @@
-name: Publish Rotorcast UK 1.0
+name: Publish Rotorcast 2
 on:
   push:
     branches: [main]
     paths: [.github/workflows/release.yml]
-  workflow_dispatch:
 
 permissions:
   contents: read
-concurrency: rotorcast-v1-release
+concurrency: rotorcast-v2-release
 
 jobs:
   build:
-    if: github.repository == 'NullForgeDev123/Rotorcast-UK-' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    if: github.repository == 'NullForgeDev123/Rotorcast-UK-'
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: eef346b44c7325b07e4cd68b286e4e13f0d8c233
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -27,34 +25,73 @@ jobs:
         with:
           gradle-version: '8.9'
           cache-disabled: true
-      - name: Build the native Android release
-        run: gradle --no-daemon :app:assembleRelease
-      - name: Sign and verify this one-off distribution
+      - name: Test and build
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Sign and validate version 2
         shell: bash
         run: |
           set -euo pipefail
           umask 077
-          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
-          tools="$(dirname "$tools")"
-          ks="$RUNNER_TEMP/rotorcast.p12"
+          tools="$(dirname "$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)")"
+          dir="$(mktemp -d)"
           export STOREPASS="$(openssl rand -hex 32)"
-          keytool -genkeypair -storetype PKCS12 -keystore "$ks" -storepass:env STOREPASS -alias rotorcast \
-            -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Rotorcast UK, O=NullForgeDev123, C=GB" -noprompt
-          "$tools/apksigner" sign --ks "$ks" --ks-pass env:STOREPASS --ks-key-alias rotorcast \
-            --out Rotorcast-UK.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          "$tools/apksigner" verify --verbose --print-certs Rotorcast-UK.apk
-          "$tools/zipalign" -c 4 Rotorcast-UK.apk
-          "$tools/aapt" dump badging Rotorcast-UK.apk > badging.txt
-          grep -F "package: name='uk.rotorcast.app'" badging.txt
+          printf '%s\n' "$STOREPASS" > "$dir/password.txt"
+          keytool -genkeypair -storetype PKCS12 -keystore "$dir/rotorcast.p12" -storepass:env STOREPASS \
+            -alias rotorcast -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Rotorcast UK 2, O=NullForgeDev123, C=GB' -noprompt
+          apk=Rotorcast-UK-2.0.apk
+          "$tools/apksigner" sign --ks "$dir/rotorcast.p12" --ks-pass env:STOREPASS --ks-key-alias rotorcast \
+            --out "$apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/zipalign" -c 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='uk.rotorcast.weather' versionCode='2'" badging.txt
           grep -F "launchable-activity: name='uk.rotorcast.app.MainActivity'" badging.txt
-          if grep -q 'application-debuggable' badging.txt; then exit 1; fi
-          sha256sum Rotorcast-UK.apk | tee Rotorcast-UK.apk.sha256
+          if grep -Eq 'application-debuggable|ACCESS_BACKGROUND_LOCATION' badging.txt; then exit 1; fi
+          sha256sum "$apk" | tee "$apk.sha256"
+
+          # Seal the signing backup to its private owner's recovery certificate.
+          cat > "$dir/recipient.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEOzCCAqOgAwIBAgIUM9lP3dbYBv7huYeQQBKCWZY/64YwDQYJKoZIhvcNAQEL
+          BQAwLTErMCkGA1UEAwwiUm90b3JjYXN0IDIgYnVpbGQgYmFja3VwIHJlY2lwaWVu
+          dDAeFw0yNjEyMjgxNTM4MzlaFw0yNzAyMjYxNTM4MzlaMC0xKzApBgNVBAMMIlJv
+          dG9yY2FzdCAyIGJ1aWxkIGJhY2t1cCByZWNpcGllbnQwggGiMA0GCSqGSIb3DQEB
+          AQUAA4IBjwAwggGKAoIBgQCoKQ/MVLOA1eqdaFWOkW8lhaOnfUqbPsfvuxJM3iwQ
+          fDIrKGj7tKSSQZOl2Ly+nR6b9o2n2E1s6J3g6s/AlcRRjVctjs5KSvxYhsbe5wJU
+          DKUIuXJ0Mqu0o4KALZCSJa7mJNVxg6UYhQmM2MwHcli2g/YLhQ1rqgHbyn+Z+p2W
+          zyWpKdtGLLUaoZurNdxyQXnp8p1+3W1OMH52BtRaPlP3MQMKOc11atgsMGk3heoA
+          s8z0v7fwZ2WfCRaYE7cs7nCTTFi4XoBf1lLRP82B4vNpbVcb6y8yWo6XIYUxe6mD
+          FsS0sqGRj9kheRFy2WSPx5R8Y0y4SoKHCI6G87Q5t8GGONdoZ/0SsH/5xTMP4kla
+          08aFuaEx43lsTog2KT451NazzOYWQxkgZPaV5KtjHy6BTUl30M692+OXIgONlXu6
+          RL8d6XeVca6py8oJErWDporKVQLn90AhBRJp07inoh7BPuIt07/eUcGI5VON/YCp
+          UBL1eeJpU1K2Hu77MDZujq8CAwEAAaNTMFEwHQYDVR0OBBYEFAi4Py6OY2F2FzAS
+          zjbJs0nTz44IMB8GA1UdIwQYMBaAFAi4Py6OY2F2FzASzjbJs0nTz44IMA8GA1Ud
+          EwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAAaYy8hE6aBdLl8y7cj2xqeU
+          FsEPvwxg4WtTwOwR79tQ7F1sGuTRMNgWye7mcyfZQp+m+UG3J2Osc74q/RCCQoPQ
+          d80A+IkSjXEgireI0KGeN3/LFxhxOGsQqtxDy30rzAaz3q7LIh9BSTSY7LX5hXsx
+          WGXLBEAQgInKRdwCI32jiFQsQhU5XGMGMMJkZJzJcn5t6gcPg84KnrAubAlRLQ2T
+          BqtE7fwj4P/gN22DxJ3h0wiJO0LYxUucspH5RlVSZivk3Cl57ilu7gim8C5FN5FC
+          TH9NiIuiBFQtLp8a7e/GHUQ4+jbydAo//VVcOwB9VD4jYXPIGzmrQ71oEfL8ciVg
+          JNIZ7BWnpvFZGoA6x57L5dZusNbNbWZmZpBSM+tpIgT5IoXyN/OsCs9ur9QNgSgB
+          cjZinNBFgpa3gK3jVqBqAiz+Rknd/CVLRK79tHGpkkMSZPWydKYqT5GEDdtsBdE6
+          aW3eIHoYasvVYslMNlyC/En41qKgYg5Ybl2LnwRUhg==
+          -----END CERTIFICATE-----
+          CERT
+          tar -C "$dir" -cf - rotorcast.p12 password.txt | openssl cms -encrypt -binary -outform DER \
+            -aes-256-cbc -out owner.cms -recip "$dir/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
+          rm -f "$dir/rotorcast.p12" "$dir/password.txt"
       - uses: actions/upload-artifact@v4
         with:
-          name: verified-release
+          name: sealed-recovery
+          path: owner.cms
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-v2
           path: |
-            Rotorcast-UK.apk
-            Rotorcast-UK.apk.sha256
+            Rotorcast-UK-2.0.apk
+            Rotorcast-UK-2.0.apk.sha256
           if-no-files-found: error
 
   publish:
@@ -66,16 +103,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: verified-release
-      - name: Publish the verified APK without replacing an existing release
+          name: verified-v2
+      - name: Publish verified files
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          sha256sum -c Rotorcast-UK.apk.sha256
-          gh release create v1.0 Rotorcast-UK.apk Rotorcast-UK.apk.sha256 \
-            --repo "$GITHUB_REPOSITORY" --target eef346b44c7325b07e4cd68b286e4e13f0d8c233 \
-            --title 'Rotorcast UK 1.0 for Android' \
-            --notes 'Download **Rotorcast-UK.apk** below for Android 8.0 or later. Enter a UK postcode and choose a day to see hourly wind, gusts, temperature, precipitation and visibility. Drone selection labels the forecast. Weather cautions are general and cannot confirm flight safety or airspace permission.
+          sha256sum -c Rotorcast-UK-2.0.apk.sha256
+          gh release create v2.0 Rotorcast-UK-2.0.apk Rotorcast-UK-2.0.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'Rotorcast UK 2.0 for Android' \
+            --notes 'Download **Rotorcast-UK-2.0.apk**. Installs alongside version 1 on Android 8 or later.
 
-          This is a one-off signed build. No app updates are planned. Forecasts refresh when requested.'
+          Choose a UK town, postcode or optional GPS location. Compare seven days of wind, gusts, visibility and rain risk. The outlook uses the selected drone’s wind and temperature limits, plus a UK Met Office cross-check when available. Weather guidance only. Check local conditions and airspace before flying.'
