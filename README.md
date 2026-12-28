@@ -1,0 +1,2 @@
+# Rotorcast UK
+Native Android UK weather viewer with seven-day hourly forecasts, postcode lookup and drone profile selection. Profiles are labels only; weather cautions are generic, not model-specific flight limits. Forecasts are not flight clearance. Data: Open-Meteo and postcodes.io. Build with Gradle 8.9 and Android SDK 35: gradle :app:assembleDebug. APK available from successful GitHub Actions artifacts if workflow is enabled.
