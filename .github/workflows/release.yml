@@ -1,0 +1,81 @@
+name: Publish Rotorcast UK 1.0
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency: rotorcast-v1-release
+
+jobs:
+  build:
+    if: github.repository == 'NullForgeDev123/Rotorcast-UK-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: eef346b44c7325b07e4cd68b286e4e13f0d8c233
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+          cache-disabled: true
+      - name: Build the native Android release
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Sign and verify this one-off distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)"
+          tools="$(dirname "$tools")"
+          ks="$RUNNER_TEMP/rotorcast.p12"
+          export STOREPASS="$(openssl rand -hex 32)"
+          keytool -genkeypair -storetype PKCS12 -keystore "$ks" -storepass:env STOREPASS -alias rotorcast \
+            -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Rotorcast UK, O=NullForgeDev123, C=GB" -noprompt
+          "$tools/apksigner" sign --ks "$ks" --ks-pass env:STOREPASS --ks-key-alias rotorcast \
+            --out Rotorcast-UK.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$tools/apksigner" verify --verbose --print-certs Rotorcast-UK.apk
+          "$tools/zipalign" -c 4 Rotorcast-UK.apk
+          "$tools/aapt" dump badging Rotorcast-UK.apk > badging.txt
+          grep -F "package: name='uk.rotorcast.app'" badging.txt
+          grep -F "launchable-activity: name='uk.rotorcast.app.MainActivity'" badging.txt
+          if grep -q 'application-debuggable' badging.txt; then exit 1; fi
+          sha256sum Rotorcast-UK.apk | tee Rotorcast-UK.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release
+          path: |
+            Rotorcast-UK.apk
+            Rotorcast-UK.apk.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-release
+      - name: Publish the verified APK without replacing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum -c Rotorcast-UK.apk.sha256
+          gh release create v1.0 Rotorcast-UK.apk Rotorcast-UK.apk.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target eef346b44c7325b07e4cd68b286e4e13f0d8c233 \
+            --title 'Rotorcast UK 1.0 for Android' \
+            --notes 'Download **Rotorcast-UK.apk** below for Android 8.0 or later. Enter a UK postcode and choose a day to see hourly wind, gusts, temperature, precipitation and visibility. Drone selection labels the forecast. Weather cautions are general and cannot confirm flight safety or airspace permission.
+
+          This is a one-off signed build. No app updates are planned. Forecasts refresh when requested.'
