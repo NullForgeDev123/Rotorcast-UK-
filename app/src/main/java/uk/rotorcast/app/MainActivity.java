@@ -3,7 +3,7 @@ import android.app.*;import android.os.*;import android.widget.*;import android.
 public class MainActivity extends Activity {
  EditText postcode; Spinner drone,day; TextView output; Button search; JSONObject hourly; String[] models={"DJI Mini 1","DJI Mini 4 Pro","DJI Mini 5 Pro","DJI Air 3S","DJI Neo","DJI Avata 2","Other"};
  public void onCreate(Bundle b){super.onCreate(b); ScrollView s=new ScrollView(this); LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(32,64,32,48);l.setBackgroundColor(Color.rgb(17,24,39));s.addView(l);setContentView(s);
- TextView title=new TextView(this);title.setText("Rotorcast UK");title.setTextSize(32);l.addView(title);
+ TextView title=new TextView(this);title.setText("Rotorcast UK");title.setTextSize(32);l.addView(title); TextView notice=new TextView(this);notice.setText("This app will not receive future updates. Weather forecasts refresh when requested.");notice.setPadding(0,12,0,20);l.addView(notice);
  postcode=new EditText(this);postcode.setHint("UK postcode");l.addView(postcode);
  drone=new Spinner(this);drone.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,models));l.addView(drone);
  day=new Spinner(this);String[] dates=new String[7];for(int i=0;i<7;i++)dates[i]=LocalDate.now(ZoneId.of("Europe/London")).plusDays(i).toString();day.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,dates));day.setSelection(1);l.addView(day);
