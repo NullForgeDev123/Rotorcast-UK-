@@ -1,10 +1,19 @@
-name: Android APK
-on: [push, workflow_dispatch]
+name: Android checks
+on:
+  push:
+    paths: ['app/**', 'settings.gradle', '.github/workflows/android.yml', 'tests/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -12,8 +21,33 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle :app:assembleDebug
+      - name: Run weather tests and compile both variants
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: Rotorcast-UK-APK
+          name: Rotorcast-UK-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Start Android 15
+        run: |
+          set -eu
+          if [ ! -w /dev/kvm ]; then sudo setfacl -m "u:$USER:rw" /dev/kvm; fi
+          image="system-images;android-35;google_apis;x86_64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "$image" "emulator" >/dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n rotor -k "$image" -d pixel_6
+          "$ANDROID_HOME/emulator/emulator" @rotor -no-window -no-audio -gpu swiftshader_indirect -no-boot-anim -no-snapshot -camera-back none -camera-front none > "$RUNNER_TEMP/emu.log" 2>&1 &
+          for i in {1..100}; do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then exit 0; fi
+            sleep 2
+          done
+          tail -40 "$RUNNER_TEMP/emu.log"
+          exit 1
+      - name: Check the phone layout, selectors, weather search and GPS
+        run: python3 tests/phone.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-UI
+          path: checks/
+          retention-days: 3
+          if-no-files-found: ignore
